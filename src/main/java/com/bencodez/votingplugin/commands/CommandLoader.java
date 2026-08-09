@@ -2660,7 +2660,8 @@ public class CommandLoader {
 
 		// If false: still wire permissions, but don't wire alias executors/tab
 		// completers.
-		final boolean enableAliases = plugin.getConfigFile().isLoadCommandAliases();
+		final boolean enableAliases = plugin.getConfigFile().isLoadCommandAliases()
+				&& plugin.getConfigFile().isVoteCommandEnabled();
 
 		// ---------------------------
 		// /vote aliases
@@ -3731,7 +3732,9 @@ public class CommandLoader {
 		} else if (MessageAPI.startsWithIgnoreCase(slot, "today")) {
 			new VoteToday(plugin, player, user, 1).open();
 		} else if (MessageAPI.startsWithIgnoreCase(slot, "help")) {
-			player.performCommand("vote help");
+			if (plugin.getConfigFile().isVoteCommandEnabled()) {
+				player.performCommand(plugin.getConfigFile().getVoteCommandName() + " help");
+			}
 		} else if (MessageAPI.startsWithIgnoreCase(slot, "shop")) {
 			new VoteShop(plugin, player, user).open();
 		} else if (MessageAPI.startsWithIgnoreCase(slot, "lastmonth")) {

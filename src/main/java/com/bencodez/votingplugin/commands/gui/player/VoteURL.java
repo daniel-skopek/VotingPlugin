@@ -175,7 +175,11 @@ public class VoteURL extends GUIHandler {
 		}
 
 		if (plugin.getGui().isChestVoteURLBackButton()) {
-			dialog.button("&eBack", "&7Return to previous menu", payload -> player.performCommand("vote gui"));
+			dialog.button("&eBack", "&7Return to previous menu", payload -> {
+				if (plugin.getConfigFile().isVoteCommandEnabled()) {
+					player.performCommand(plugin.getConfigFile().getVoteCommandName() + " gui");
+				}
+			});
 		}
 
 		dialog.open();

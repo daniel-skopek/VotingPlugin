@@ -132,6 +132,11 @@ public class VotingPluginMain extends AdvancedCorePlugin {
 
 	private PluginCommand registeredVoteCommand;
 
+	public String getVoteCommandPrefix() {
+		String name = configFile.getVoteCommandName();
+		return "/" + (name != null && !name.trim().isEmpty() ? name.trim() : "vote");
+	}
+
 	@Getter
 	private NameMCLikeCheckerTask nameMCLikeCheckerTask;
 

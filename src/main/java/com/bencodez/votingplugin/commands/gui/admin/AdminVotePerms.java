@@ -69,18 +69,19 @@ public class AdminVotePerms extends GUIHandler {
 	 */
 	public String[] listPerms(CommandSender sender) {
 		ArrayList<String> msg = new ArrayList<>();
+		String voteCmd = plugin.getVoteCommandPrefix();
 
 		for (CommandHandler handle : plugin.getVoteCommand()) {
 			if (sender instanceof Player) {
 				if (handle.hasPerm(sender)) {
-					msg.add("&6" + handle.getHelpLineCommand("/vote") + " : "
+					msg.add("&6" + handle.getHelpLineCommand(voteCmd) + " : "
 							+ handle.getPerm().split(Pattern.quote("|"))[0] + " : &atrue");
 				} else {
-					msg.add("&6" + handle.getHelpLineCommand("/vote") + " : "
+					msg.add("&6" + handle.getHelpLineCommand(voteCmd) + " : "
 							+ handle.getPerm().split(Pattern.quote("|"))[0] + " : &cfalse");
 				}
 			} else {
-				msg.add(handle.getHelpLineCommand("/vote") + " : " + handle.getPerm().split(Pattern.quote("|"))[0]);
+				msg.add(handle.getHelpLineCommand(voteCmd) + " : " + handle.getPerm().split(Pattern.quote("|"))[0]);
 			}
 
 		}
@@ -155,13 +156,14 @@ public class AdminVotePerms extends GUIHandler {
 		if (p != null) {
 
 			ArrayList<String> msg = new ArrayList<>();
+			String voteCmd = plugin.getVoteCommandPrefix();
 
 			for (CommandHandler handle : plugin.getVoteCommand()) {
 				if (handle.hasPerm(p)) {
-					msg.add("&6" + handle.getHelpLineCommand("/vote") + " : "
+					msg.add("&6" + handle.getHelpLineCommand(voteCmd) + " : "
 							+ handle.getPerm().split(Pattern.quote("|"))[0] + " : &atrue");
 				} else {
-					msg.add("&6" + handle.getHelpLineCommand("/vote") + " : "
+					msg.add("&6" + handle.getHelpLineCommand(voteCmd) + " : "
 							+ handle.getPerm().split(Pattern.quote("|"))[0] + " : &cfalse");
 				}
 
@@ -228,8 +230,10 @@ public class AdminVotePerms extends GUIHandler {
 		msg.add("  Help messasge");
 		msg.add("  ");
 
+		String voteCmd = plugin.getVoteCommandPrefix();
+
 		for (CommandHandler handle : plugin.getVoteCommand()) {
-			msg.add(handle.getHelpLineCommand("/vote"));
+			msg.add(handle.getHelpLineCommand(voteCmd));
 			msg.add("  " + handle.getPerm());
 			msg.add("  " + handle.getHelpMessage());
 		}
