@@ -2652,6 +2652,23 @@ public class CommandLoader {
 	}
 
 	/**
+	 * Whether the alias executors were wired by the last {@link #loadAliases()}
+	 * (aliases are only loaded at startup, so this is what actually works until a
+	 * restart, regardless of later config reloads).
+	 */
+	private volatile boolean aliasesEnabled = false;
+
+	/**
+	 * Whether the /vote and /adminvote aliases were enabled (wired with their real
+	 * executors) when they were loaded.
+	 *
+	 * @return true if the aliases work
+	 */
+	public boolean isAliasesEnabled() {
+		return aliasesEnabled;
+	}
+
+	/**
 	 * Load aliases.
 	 */
 	public void loadAliases() {
@@ -2662,6 +2679,7 @@ public class CommandLoader {
 		// completers.
 		final boolean enableAliases = plugin.getConfigFile().isLoadCommandAliases()
 				&& plugin.getConfigFile().isVoteCommandEnabled();
+		aliasesEnabled = enableAliases;
 
 		// ---------------------------
 		// /vote aliases
@@ -3733,7 +3751,7 @@ public class CommandLoader {
 			new VoteToday(plugin, player, user, 1).open();
 		} else if (MessageAPI.startsWithIgnoreCase(slot, "help")) {
 			if (plugin.getConfigFile().isVoteCommandEnabled()) {
-				player.performCommand(plugin.getConfigFile().getVoteCommandName() + " help");
+				player.performCommand(plugin.getVoteCommandLabel() + " help");
 			}
 		} else if (MessageAPI.startsWithIgnoreCase(slot, "shop")) {
 			new VoteShop(plugin, player, user).open();

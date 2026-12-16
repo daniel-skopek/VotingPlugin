@@ -1009,13 +1009,18 @@ UseVaultPermissions: false
 
 # Enable or disable the /vote command completely
 # When disabled, the /vote command and all its sub-commands will not be registered
-# Requires restart
+# and the /vote aliases (/votetop, /vtop, ...) are disabled and hidden
+# /av reload (un)registers the /vote command itself and re-sends the command list
+# to players; the /vote aliases only follow this setting after a restart
 VoteCommandEnabled: true
 
 # Rename the /vote command to a custom name
-# Requires restart
+# Must not be empty or contain spaces, '/' or ':' (invalid names fall back to vote)
+# Applied on /av reload (the old name is unregistered)
 # Example: VoteCommandName: hlas
 # This makes /hlas work instead of /vote (the old /vote will be removed)
+# If another plugin already owns the name, VotingPlugin's command is only available
+# as /votingplugin:<name> (a warning is logged)
 VoteCommandName: vote
 
 # List of disabled commands from /vote

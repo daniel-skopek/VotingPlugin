@@ -132,9 +132,66 @@ public class VotingPluginMain extends AdvancedCorePlugin {
 
 	private PluginCommand registeredVoteCommand;
 
+	/**
+	 * Effective label of the /vote command (what players have to type, without
+	 * '/'). Equals the configured VoteCommandName unless it was invalid ("vote"
+	 * fallback) or taken by another plugin ("votingplugin:name" fallback).
+	 */
+	private volatile String voteCommandLabel = "vote";
+
+	/**
+	 * Labels that this plugin registered for the vote command earlier and removed
+	 * on reload. Used to hide them from clients that still have them cached.
+	 */
+	private final Set<String> unregisteredVoteLabels = Collections.synchronizedSet(new HashSet<>());
+
+	/**
+	 * Gets the effective vote command label (without '/'), normalized and
+	 * validated. Use this everywhere the vote command is referenced (help lines,
+	 * performCommand, ...).
+	 *
+	 * @return vote command label
+	 */
+	public String getVoteCommandLabel() {
+		return voteCommandLabel;
+	}
+
+	/**
+	 * Gets the effective vote command with leading '/'.
+	 *
+	 * @return e.g. "/vote"
+	 */
 	public String getVoteCommandPrefix() {
-		String name = configFile.getVoteCommandName();
-		return "/" + (name != null && !name.trim().isEmpty() ? name.trim() : "vote");
+		return "/" + getVoteCommandLabel();
+	}
+
+	/**
+	 * Normalizes a configured vote command name.
+	 *
+	 * @param name configured name
+	 * @return lowercase trimmed name, or null if it is empty or contains spaces,
+	 *         '/' or ':'
+	 */
+	public static String normalizeVoteCommandName(String name) {
+		if (name == null) {
+			return null;
+		}
+		String n = name.trim().toLowerCase(Locale.ROOT);
+		if (n.isEmpty() || n.contains("/") || n.contains(":") || n.chars().anyMatch(Character::isWhitespace)) {
+			return null;
+		}
+		return n;
+	}
+
+	/**
+	 * Whether the given label was registered for the vote command by this plugin
+	 * earlier and has been removed since (rename/disable + reload).
+	 *
+	 * @param label command label, lowercase, without namespace
+	 * @return true if it is a stale vote command label of this plugin
+	 */
+	public boolean isUnregisteredVoteLabel(String label) {
+		return unregisteredVoteLabels.contains(label);
 	}
 
 	@Getter
@@ -1731,12 +1788,17 @@ public class VotingPluginMain extends AdvancedCorePlugin {
 	 */
 	private void registerVoteCommand() {
 		boolean enabled = configFile.isVoteCommandEnabled();
-		String name = configFile.getVoteCommandName();
+		String configured = configFile.getVoteCommandName();
+		String name = normalizeVoteCommandName(configured);
 
-		if (name == null || name.trim().isEmpty()) {
+		if (name == null) {
+			if (configured != null && !configured.trim().isEmpty()) {
+				getLogger().warning("Invalid VoteCommandName '" + configured
+						+ "' (must not contain spaces, '/' or ':'), using 'vote'");
+			}
 			name = "vote";
 		}
-		name = name.trim().toLowerCase(Locale.ROOT);
+		voteCommandLabel = name;
 
 		if (!enabled) {
 			return;
@@ -1754,27 +1816,119 @@ public class VotingPluginMain extends AdvancedCorePlugin {
 
 		CommandMap commandMap = getServerCommandMap();
 		if (commandMap != null) {
-			commandMap.register(getName().toLowerCase(Locale.ROOT), registeredVoteCommand);
-			getLogger().info("Registered /" + name + " command");
+			String prefix = getName().toLowerCase(Locale.ROOT);
+			boolean registered = commandMap.register(prefix, registeredVoteCommand);
+			unregisteredVoteLabels.remove(name);
+			unregisteredVoteLabels.remove(prefix + ":" + name);
+			if (registered) {
+				getLogger().info("Registered /" + name + " command");
+			} else {
+				voteCommandLabel = prefix + ":" + name;
+				getLogger().warning("/" + name + " is already registered by another plugin, VotingPlugin's vote command"
+						+ " is only available as /" + voteCommandLabel + " (change VoteCommandName to avoid the conflict)");
+			}
 		} else {
 			getLogger().warning("Failed to register /" + name + ": CommandMap unavailable");
+			registeredVoteCommand = null;
 		}
 	}
 
 	/**
 	 * Unregisters the current vote command and re-registers with updated config.
 	 * Called on /av reload so changes to VoteCommandEnabled/VoteCommandName
-	 * take effect without a server restart.
+	 * take effect without a server restart. The command map is only touched on
+	 * the main (global) thread; afterwards the command tree is re-sent to players
+	 * (CraftServer#syncCommands, if available).
 	 */
 	private void reloadVoteCommand() {
-		if (registeredVoteCommand != null) {
-			CommandMap commandMap = getServerCommandMap();
-			if (commandMap != null) {
-				registeredVoteCommand.unregister(commandMap);
+		getBukkitScheduler().executeOrScheduleSync(this, () -> {
+			boolean enabled = configFile.isVoteCommandEnabled();
+			String newName = normalizeVoteCommandName(configFile.getVoteCommandName());
+			if (newName == null) {
+				newName = "vote";
 			}
-			registeredVoteCommand = null;
+			if (enabled && registeredVoteCommand != null && registeredVoteCommand.getName().equals(newName)) {
+				// unchanged, keep the current registration
+				return;
+			}
+			if (!enabled && registeredVoteCommand == null) {
+				voteCommandLabel = newName;
+				return;
+			}
+
+			if (registeredVoteCommand != null) {
+				CommandMap commandMap = getServerCommandMap();
+				if (commandMap != null) {
+					unregisterFromKnownCommands(commandMap, registeredVoteCommand);
+					registeredVoteCommand.unregister(commandMap);
+				}
+				registeredVoteCommand = null;
+			}
+			registerVoteCommand();
+			syncServerCommands();
+		});
+	}
+
+	/**
+	 * Removes every knownCommands entry (label, "votingplugin:label", aliases)
+	 * that points to the given command. {@link org.bukkit.command.Command#unregister(CommandMap)}
+	 * alone does not do that. Only entries mapped to this exact command instance
+	 * are removed, so commands of other plugins are never touched.
+	 */
+	@SuppressWarnings("unchecked")
+	private void unregisterFromKnownCommands(CommandMap commandMap, org.bukkit.command.Command command) {
+		Map<String, org.bukkit.command.Command> known = null;
+		try {
+			// Paper: CommandMap#getKnownCommands()
+			java.lang.reflect.Method m = commandMap.getClass().getMethod("getKnownCommands");
+			known = (Map<String, org.bukkit.command.Command>) m.invoke(commandMap);
+		} catch (Exception e) {
+			// Spigot: protected SimpleCommandMap#knownCommands
+			Class<?> clazz = commandMap.getClass();
+			while (clazz != null && known == null) {
+				try {
+					Field f = clazz.getDeclaredField("knownCommands");
+					f.setAccessible(true);
+					known = (Map<String, org.bukkit.command.Command>) f.get(commandMap);
+				} catch (NoSuchFieldException ignored) {
+					clazz = clazz.getSuperclass();
+				} catch (Exception e1) {
+					break;
+				}
+			}
 		}
-		registerVoteCommand();
+		if (known == null) {
+			getLogger().warning("Failed to access known commands, /" + command.getName()
+					+ " stays registered until restart");
+			return;
+		}
+		List<String> toRemove = new ArrayList<>();
+		for (Entry<String, org.bukkit.command.Command> entry : new ArrayList<>(known.entrySet())) {
+			if (entry.getValue() == command) {
+				toRemove.add(entry.getKey());
+			}
+		}
+		for (String key : toRemove) {
+			known.remove(key);
+			unregisteredVoteLabels.add(key.toLowerCase(Locale.ROOT));
+		}
+		if (!toRemove.isEmpty()) {
+			getLogger().info("Unregistered vote command labels: " + toRemove);
+		}
+	}
+
+	/**
+	 * Re-sends the command tree to all players (CraftServer#syncCommands, not part
+	 * of the Bukkit API, so called reflectively). If unavailable, players see the
+	 * change after relog; stale labels are hidden by AliasCommandFilterListener.
+	 */
+	private void syncServerCommands() {
+		try {
+			java.lang.reflect.Method m = Bukkit.getServer().getClass().getMethod("syncCommands");
+			m.invoke(Bukkit.getServer());
+		} catch (Exception e) {
+			debug("syncCommands not available: " + e.getMessage());
+		}
 	}
 
 	/**
@@ -1793,11 +1947,18 @@ public class VotingPluginMain extends AdvancedCorePlugin {
 	}
 
 	/**
-	 * Gets the server's CommandMap via reflection.
+	 * Gets the server's CommandMap (Paper API Server#getCommandMap, otherwise the
+	 * CraftServer field via reflection).
 	 *
 	 * @return the CommandMap, or null if it cannot be accessed
 	 */
-	private CommandMap getServerCommandMap() {
+	public CommandMap getServerCommandMap() {
+		try {
+			java.lang.reflect.Method m = Bukkit.getServer().getClass().getMethod("getCommandMap");
+			return (CommandMap) m.invoke(Bukkit.getServer());
+		} catch (Exception ignored) {
+			// fall through
+		}
 		try {
 			Field field = Bukkit.getServer().getClass().getDeclaredField("commandMap");
 			field.setAccessible(true);

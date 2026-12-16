@@ -22,6 +22,8 @@ Thumbs.db
 *.jar
 *.war
 !gradle/wrapper/gradle-wrapper.jar
+# Project-local Maven repository with the pinned BenCodez snapshot builds (see build.gradle.kts)
+!repo/**/*.jar
 
 # Maven (legacy)
 target/

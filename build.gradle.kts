@@ -4,8 +4,6 @@ plugins {
     id("java")
     id("com.gradleup.shadow") version "9.6.1"
     id("io.freefair.lombok") version "9.5.0"
-    id("com.github.ben-manes.versions") version "0.59.0"
-    id("se.patrikerdes.use-latest-versions") version "0.2.19"
 }
 
 group = "com.bencodez"
@@ -19,17 +17,30 @@ java {
 }
 
 repositories {
-    mavenLocal()
+    // Project-local Maven repository (repo/), only for com.bencodez artifacts: the pinned
+    // AdvancedCore/SimpleAPI snapshot builds below are no longer published on nexus.bencodez.com,
+    // so they are committed with the project (jar + pom) to keep the build self-contained.
+    maven(uri(layout.projectDirectory.dir("repo"))) {
+        name = "projectBencodez"
+        content { includeGroup("com.bencodez") }
+    }
     mavenCentral()
     maven("https://hub.spigotmc.org/nexus/content/repositories/snapshots/")
     maven("https://oss.sonatype.org/content/groups/public")
     maven("https://oss.sonatype.org/content/repositories/snapshots")
-    maven("https://nexus.velocitypowered.com/repository/maven-public/")
-    maven("https://nexus.bencodez.com/repository/maven-public/")
     maven("https://repo.papermc.io/repository/maven-public/")
     maven("https://repo.extendedclip.com/content/repositories/placeholderapi/")
     maven("https://nexus.scarsz.me/content/groups/public/")
+    maven("https://nexus.bencodez.com/repository/maven-public/")
 }
+
+// AdvancedCore/SimpleAPI pinned to the concrete snapshot builds this fork was built and tested
+// with, so the output does not depend on whatever snapshot happens to be newest.
+// The artifacts are in the project-local repository repo/ (see repositories). Override with
+// -PadvancedcoreVersion=3.8.2-SNAPSHOT -PsimpleapiVersion=1.0.2-SNAPSHOT to build against the
+// latest snapshots from nexus.bencodez.com instead.
+val advancedcoreVersion = findProperty("advancedcoreVersion") as String
+val simpleapiVersion = findProperty("simpleapiVersion") as String
 
 dependencies {
     compileOnly("org.spigotmc:spigot-api:26.2-R0.1-SNAPSHOT")
@@ -42,7 +53,10 @@ dependencies {
     compileOnly("com.discordsrv:discordsrv:1.30.4")
 
     implementation("org.bstats:bstats-velocity:3.2.1")
-    implementation("com.bencodez:advancedcore:3.8.2-SNAPSHOT")
+    implementation("com.bencodez:advancedcore:$advancedcoreVersion")
+    constraints {
+        implementation("com.bencodez:simpleapi") { version { strictly(simpleapiVersion) } }
+    }
     implementation("org.spongepowered:configurate-core:4.2.0")
     implementation("org.spongepowered:configurate-yaml:4.2.0")
     implementation("org.spongepowered:configurate-gson:4.2.0")
@@ -76,10 +90,13 @@ tasks.processResources {
 
 tasks.compileJava {
     options.encoding = "UTF-8"
-    options.release.set(25)
+    options.release.set(21)
 }
 
 tasks.test { useJUnitPlatform() }
+
+// Only the shaded jar is the plugin artifact; the plain (unshaded) jar would not load on a server.
+tasks.jar { enabled = false }
 
 tasks.shadowJar {
     archiveBaseName.set("VotingPlugin")
